@@ -9,6 +9,7 @@ from . import activations
 
 class Input:
     """Input layer, passes data through unchanged."""
+
     def __init__(self, shape: tuple[int, ...]) -> None:
         self.shape: tuple[int, ...] = shape
 
@@ -23,6 +24,7 @@ class Input:
 
 class Rescaling:
     """Scales input by a constant factor, e.g. 1 / 255 for pixels."""
+
     def __init__(self, scale: float) -> None:
         self.scale: float = scale
 
@@ -37,17 +39,20 @@ class Rescaling:
 
 class Convolution2D:
     """2D convolution with same-padding, weights (F, k, k, C), biases (F,)."""
+
     def __init__(
-            self,
-            no_of_filters: int,
-            kernel_size: int,
-            strides: int = 1,
-            activation_func: str | None = None,
+        self,
+        no_of_filters: int,
+        kernel_size: int,
+        strides: int = 1,
+        activation_func: str | None = None,
     ) -> None:
         self.no_of_filters: int = no_of_filters
         self.kernel_size: int = kernel_size
         self.strides: int = strides
-        self.activation_func: activations.Activation = activations.get_activation(activation_func)
+        self.activation_func: activations.Activation = activations.get_activation(
+            activation_func
+        )
         self.weights: np.ndarray | None = None
         self.biases: np.ndarray | None = None
         self.input: np.ndarray | None = None
@@ -69,7 +74,12 @@ class Convolution2D:
             self.weights = np.random.normal(
                 0.0,
                 std,
-                (self.no_of_filters, self.kernel_size, self.kernel_size, input_channels),
+                (
+                    self.no_of_filters,
+                    self.kernel_size,
+                    self.kernel_size,
+                    input_channels,
+                ),
             ).astype(np.float32)
             self.biases = np.zeros(self.no_of_filters, dtype=np.float32)
 
@@ -78,10 +88,12 @@ class Convolution2D:
         input = np.pad(input, ((0, 0), (pad, pad), (pad, pad), (0, 0)))
 
         # extract all kernel-sized patches
-        windows = sliding_window_view(input, (self.kernel_size, self.kernel_size), axis=(1, 2))
+        windows = sliding_window_view(
+            input, (self.kernel_size, self.kernel_size), axis=(1, 2)
+        )
 
         # skip windows according to stride
-        windows = windows[:, ::self.strides, ::self.strides, :, :, :]
+        windows = windows[:, :: self.strides, :: self.strides, :, :, :]
 
         # rearrange to [N, H_out, W_out, kH, kW, C]
         windows = windows.transpose(0, 1, 2, 4, 5, 3)
@@ -99,7 +111,9 @@ class Convolution2D:
         output = patches @ weights_flat.T + self.biases
 
         # put it back into image shape
-        output = output.reshape(batch_size, output_height, output_width, self.no_of_filters)
+        output = output.reshape(
+            batch_size, output_height, output_width, self.no_of_filters
+        )
 
         # run through activation
         output = self.activation_func.forward(output)
@@ -110,7 +124,7 @@ class Convolution2D:
         upstream_gradient = np.asarray(upstream_gradient, dtype=np.float32)
         batch_size, input_height, input_width, input_channels = self.input.shape
         # undo activation
-        upstream_gradient *= self.activation_func.backward()
+        upstream_gradient = upstream_gradient * self.activation_func.backward()
 
         output_height, output_width = self.output_shape
 
@@ -119,7 +133,9 @@ class Convolution2D:
 
         # reuse cached patches from forward pass
         patches = self.patches
-        upstream_flat = upstream_gradient.reshape(batch_size * output_height * output_width, self.no_of_filters)
+        upstream_flat = upstream_gradient.reshape(
+            batch_size * output_height * output_width, self.no_of_filters
+        )
 
         # dL/dW = gradient^T @ patches
         self.weight_gradient = (upstream_flat.T @ patches).reshape(self.weights.shape)
@@ -127,13 +143,20 @@ class Convolution2D:
         # dL/dX - gradient going to the previous layer (col2im via kernel loop)
         weights_flat = self.weights.reshape(self.no_of_filters, -1)
         grad_cols = (upstream_flat @ weights_flat).reshape(
-            batch_size, output_height, output_width, self.kernel_size, self.kernel_size, input_channels
+            batch_size,
+            output_height,
+            output_width,
+            self.kernel_size,
+            self.kernel_size,
+            input_channels,
         )
 
         pad = self.kernel_size // 2
         padded_h = input_height + 2 * pad
         padded_w = input_width + 2 * pad
-        downstream_padded = np.zeros((batch_size, padded_h, padded_w, input_channels), dtype=np.float32)
+        downstream_padded = np.zeros(
+            (batch_size, padded_h, padded_w, input_channels), dtype=np.float32
+        )
 
         # scatter patch gradients back using slice-based += (only kernel_size^2 iterations)
         for kh in range(self.kernel_size):
@@ -147,12 +170,13 @@ class Convolution2D:
 
         # strip padding
         if pad > 0:
-            return downstream_padded[:, pad : -pad, pad : -pad, :]
+            return downstream_padded[:, pad:-pad, pad:-pad, :]
         return downstream_padded
 
 
 class MaxPooling2D:
     """2D max pooling with non-overlapping windows."""
+
     def __init__(self, pool_size: int) -> None:
         self.pool_size: int = pool_size
         self.input: np.ndarray | None = None
@@ -164,10 +188,12 @@ class MaxPooling2D:
         input = np.asarray(input, dtype=np.float32)
         self.input = input
         # split into pool_size x pool_size windows
-        windows = sliding_window_view(input, (self.pool_size, self.pool_size), axis=(1, 2))
+        windows = sliding_window_view(
+            input, (self.pool_size, self.pool_size), axis=(1, 2)
+        )
 
         # non-overlapping - step by pool_size
-        windows = windows[:, ::self.pool_size, ::self.pool_size, :, :, :]
+        windows = windows[:, :: self.pool_size, :: self.pool_size, :, :, :]
 
         # pick the max from each window
         flat_windows = windows.reshape(*windows.shape[:4], -1)
@@ -186,13 +212,13 @@ class MaxPooling2D:
 
         # convert cached flat index back to 2D row/col offset within the pool window
         max_i = self.max_indices // self.pool_size  # row offset
-        max_j = self.max_indices % self.pool_size   # col offset
+        max_j = self.max_indices % self.pool_size  # col offset
 
         # build index arrays with broadcasting-friendly shapes
-        n_idx = np.arange(batch_size)[:, None, None, None]       # batch axis
-        oh_idx = np.arange(output_height)[None, :, None, None]   # output row axis
-        ow_idx = np.arange(output_width)[None, None, :, None]    # output col axis
-        c_idx = np.arange(input_channels)[None, None, None, :]   # channel axis
+        n_idx = np.arange(batch_size)[:, None, None, None]  # batch axis
+        oh_idx = np.arange(output_height)[None, :, None, None]  # output row axis
+        ow_idx = np.arange(output_width)[None, None, :, None]  # output col axis
+        c_idx = np.arange(input_channels)[None, None, None, :]  # channel axis
 
         # actual position in the full input
         abs_i = oh_idx * self.pool_size + max_i
@@ -205,6 +231,7 @@ class MaxPooling2D:
 
 class Flatten:
     """Flattens each sample into a 1D vector."""
+
     def __init__(self) -> None:
         self.input: np.ndarray | None = None
 
@@ -224,9 +251,12 @@ class Flatten:
 
 class Dense:
     """Fully connected layer, weights (n_inputs, neurons), biases (neurons,)."""
+
     def __init__(self, neurons: int, activation_func: str | None = None) -> None:
         self.neurons: int = neurons
-        self.activation_func: activations.Activation = activations.get_activation(activation_func)
+        self.activation_func: activations.Activation = activations.get_activation(
+            activation_func
+        )
         self.weights: np.ndarray | None = None
         self.biases: np.ndarray | None = None
         self.input: np.ndarray | None = None
@@ -241,7 +271,9 @@ class Dense:
         # init weights on first call with He (Kaiming) normal
         if self.weights is None:
             std = np.sqrt(2.0 / n_inputs)
-            self.weights = np.random.normal(0.0, std, (n_inputs, self.neurons)).astype(np.float32)
+            self.weights = np.random.normal(0.0, std, (n_inputs, self.neurons)).astype(
+                np.float32
+            )
             self.biases = np.zeros(self.neurons, dtype=np.float32)
 
         # y = x @ W + b
@@ -253,7 +285,7 @@ class Dense:
         """Store dL/dW and dL/db, return dL/dX, (N, neurons) -> (N, n_inputs)."""
         upstream_gradient = np.asarray(upstream_gradient, dtype=np.float32)
         # undo activation
-        upstream_gradient *= self.activation_func.backward()
+        upstream_gradient = upstream_gradient * self.activation_func.backward()
         # dL/dW
         self.weight_gradient = np.dot(self.input.T, upstream_gradient)
         # dL/db
