@@ -1,15 +1,4 @@
-"""Network layers: input, rescaling, convolution, max pooling, flatten and dense.
-
-Every layer has the same interface:
-
-- ``forward(input)`` computes the output and caches what the backward pass needs,
-- ``backward(upstream_gradient)`` takes dL/d(output) and returns dL/d(input).
-
-Layers with weights (``Convolution2D``, ``Dense``) also store ``weight_gradient``
-and ``bias_gradient`` after ``backward``, which the optimizer then uses.
-
-Images use the channels-last layout ``(N, H, W, C)``: batch size, height, width, channels.
-"""
+"""Network layers with forward and backward passes, images are (N, H, W, C)."""
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
@@ -19,97 +8,35 @@ from . import activations
 
 
 class Input:
-    """Input layer, passes data through unchanged.
-
-    Only converts the data to ``float32``. The shape is stored for reference, it is not checked.
-
-    Args:
-        shape: Shape of a single sample without the batch dimension, e.g. ``(28, 28, 1)``.
-    """
+    """Input layer, passes data through unchanged."""
     def __init__(self, shape: tuple[int, ...]) -> None:
         self.shape: tuple[int, ...] = shape
 
     def forward(self, input: ArrayLike) -> np.ndarray:
-        """Return the input as a ``float32`` array.
-
-        Args:
-            input: Batch of samples.
-
-        Returns:
-            The same data as ``float32``.
-        """
+        """Return the input as float32, any shape -> same shape."""
         return np.asarray(input, dtype=np.float32)
 
     def backward(self, upstream_gradient: ArrayLike) -> np.ndarray:
-        """Pass the gradient through unchanged.
-
-        Args:
-            upstream_gradient: dL/d(output).
-
-        Returns:
-            dL/d(input), equal to the upstream gradient.
-        """
+        """Pass the gradient through unchanged, any shape -> same shape."""
         return np.asarray(upstream_gradient, dtype=np.float32)
 
 
 class Rescaling:
-    """Scales input by a constant factor.
-
-    Typically used as ``Rescaling(1 / 255)`` to map pixel values from 0–255 to 0–1.
-
-    Args:
-        scale: Factor that every input value is multiplied by.
-    """
+    """Scales input by a constant factor, e.g. 1 / 255 for pixels."""
     def __init__(self, scale: float) -> None:
         self.scale: float = scale
 
     def forward(self, input: ArrayLike) -> np.ndarray:
-        """Multiply the input by ``scale``.
-
-        Args:
-            input: Batch of samples, any shape.
-
-        Returns:
-            ``input * scale`` as ``float32``, same shape as the input.
-        """
+        """Multiply the input by scale, any shape -> same shape."""
         return np.asarray(input, dtype=np.float32) * np.float32(self.scale)
 
     def backward(self, upstream_gradient: ArrayLike) -> np.ndarray:
-        """Scale the gradient by the same factor (d(x * s)/dx = s).
-
-        Args:
-            upstream_gradient: dL/d(output).
-
-        Returns:
-            dL/d(input), same shape as the upstream gradient.
-        """
+        """Multiply the gradient by scale, any shape -> same shape."""
         return np.asarray(upstream_gradient, dtype=np.float32) * np.float32(self.scale)
 
 
 class Convolution2D:
-    """2D convolution layer with same-padding.
-
-    The input is zero-padded by ``kernel_size // 2`` on each side, so with ``strides=1``
-    the output has the same height and width as the input. The forward pass turns all
-    patches into rows of one matrix (im2col) and computes the convolution as a single
-    matrix multiplication. Weights are created on the first ``forward`` call, when the
-    number of input channels is known (He normal initialization, zero biases).
-
-    Args:
-        no_of_filters: Number of filters, i.e. output channels ``F``.
-        kernel_size: Height and width of each filter ``k``.
-        strides: Step between neighboring patches, the same in both directions.
-        activation_func: Name of the activation (``'relu'``, ``'softmax'``) or ``None`` for no activation.
-
-    Attributes:
-        weights: Filters, shape ``(F, k, k, C)``. ``None`` until the first forward pass.
-        biases: One bias per filter, shape ``(F,)``.
-        input: Input from the last forward pass, shape ``(N, H, W, C)``.
-        patches: im2col matrix from the last forward pass, shape ``(N * H_out * W_out, k * k * C)``.
-        output_shape: ``(H_out, W_out)`` from the last forward pass.
-        weight_gradient: dL/dW from the last backward pass, same shape as ``weights``.
-        bias_gradient: dL/db from the last backward pass, same shape as ``biases``.
-    """
+    """2D convolution with same-padding, weights (F, k, k, C), biases (F,)."""
     def __init__(
             self,
             no_of_filters: int,
@@ -130,15 +57,7 @@ class Convolution2D:
         self.output_shape: tuple[int, int] | None = None
 
     def forward(self, input: ArrayLike) -> np.ndarray:
-        """Convolve the input with all filters and apply the activation.
-
-        Args:
-            input: Batch of images, shape ``(N, H, W, C)``.
-
-        Returns:
-            Feature maps, shape ``(N, H_out, W_out, F)``. With ``strides=1``
-            ``H_out = H`` and ``W_out = W``.
-        """
+        """Convolve and apply the activation, (N, H, W, C) -> (N, H_out, W_out, F)."""
         input = np.asarray(input, dtype=np.float32)
         self.input = input
         batch_size, input_height, input_width, input_channels = input.shape
@@ -187,18 +106,7 @@ class Convolution2D:
         return output
 
     def backward(self, upstream_gradient: ArrayLike) -> np.ndarray:
-        """Compute gradients for the weights, biases and the layer input.
-
-        Stores dL/dW in ``weight_gradient`` and dL/db in ``bias_gradient``.
-        The input gradient is built by adding each patch gradient back to the
-        input positions it came from (col2im). Overlapping patches sum up.
-
-        Args:
-            upstream_gradient: dL/d(output), shape ``(N, H_out, W_out, F)``.
-
-        Returns:
-            dL/d(input), shape ``(N, H, W, C)``.
-        """
+        """Store dL/dW and dL/db, return dL/dX, (N, H_out, W_out, F) -> (N, H, W, C)."""
         upstream_gradient = np.asarray(upstream_gradient, dtype=np.float32)
         batch_size, input_height, input_width, input_channels = self.input.shape
         # undo activation
@@ -244,21 +152,7 @@ class Convolution2D:
 
 
 class MaxPooling2D:
-    """2D max pooling layer.
-
-    Uses non-overlapping ``pool_size x pool_size`` windows (the stride equals the pool size)
-    and keeps the largest value of each window. If the height or width is not divisible
-    by ``pool_size``, the leftover rows and columns are dropped.
-
-    Args:
-        pool_size: Height and width of each pooling window.
-
-    Attributes:
-        input: Input from the last forward pass, shape ``(N, H, W, C)``.
-        max_indices: Position of the maximum inside each window, flattened to
-            ``0 .. pool_size**2 - 1``, shape ``(N, H_out, W_out, C)``.
-        output_shape: ``(H_out, W_out)`` from the last forward pass.
-    """
+    """2D max pooling with non-overlapping windows."""
     def __init__(self, pool_size: int) -> None:
         self.pool_size: int = pool_size
         self.input: np.ndarray | None = None
@@ -266,14 +160,7 @@ class MaxPooling2D:
         self.output_shape: tuple[int, int] | None = None
 
     def forward(self, input: ArrayLike) -> np.ndarray:
-        """Take the maximum of every pooling window.
-
-        Args:
-            input: Batch of feature maps, shape ``(N, H, W, C)``.
-
-        Returns:
-            Pooled feature maps, shape ``(N, H // pool_size, W // pool_size, C)``.
-        """
+        """Take the maximum of every window, (N, H, W, C) -> (N, H_out, W_out, C)."""
         input = np.asarray(input, dtype=np.float32)
         self.input = input
         # split into pool_size x pool_size windows
@@ -290,16 +177,7 @@ class MaxPooling2D:
         return output
 
     def backward(self, upstream_gradient: ArrayLike) -> np.ndarray:
-        """Send each gradient only to the position of its window's maximum.
-
-        All other input positions get a gradient of zero.
-
-        Args:
-            upstream_gradient: dL/d(output), shape ``(N, H_out, W_out, C)``.
-
-        Returns:
-            dL/d(input), shape ``(N, H, W, C)``.
-        """
+        """Send gradients to the maxima only, (N, H_out, W_out, C) -> (N, H, W, C)."""
         upstream_gradient = np.asarray(upstream_gradient, dtype=np.float32)
         batch_size, input_height, input_width, input_channels = self.input.shape
         downstream_gradient = np.zeros_like(self.input)
@@ -326,25 +204,12 @@ class MaxPooling2D:
 
 
 class Flatten:
-    """Flattens spatial dimensions into a 1D vector.
-
-    Connects convolution/pooling layers to ``Dense`` layers.
-
-    Attributes:
-        input: Input from the last forward pass, kept for its shape.
-    """
+    """Flattens each sample into a 1D vector."""
     def __init__(self) -> None:
         self.input: np.ndarray | None = None
 
     def forward(self, input: ArrayLike) -> np.ndarray:
-        """Flatten every sample into one row.
-
-        Args:
-            input: Batch of feature maps, shape ``(N, H, W, C)``.
-
-        Returns:
-            Array of shape ``(N, H * W * C)``.
-        """
+        """Flatten every sample into one row, (N, H, W, C) -> (N, H * W * C)."""
         input = np.asarray(input, dtype=np.float32)
         self.input = input
         # squash (H, W, C) into one dimension
@@ -352,35 +217,13 @@ class Flatten:
         return output
 
     def backward(self, upstream_gradient: ArrayLike) -> np.ndarray:
-        """Reshape the gradient back to the input shape.
-
-        Args:
-            upstream_gradient: dL/d(output), shape ``(N, H * W * C)``.
-
-        Returns:
-            dL/d(input), shape ``(N, H, W, C)``.
-        """
+        """Restore the input shape, (N, H * W * C) -> (N, H, W, C)."""
         # reshape back to (N, H, W, C)
         return np.asarray(upstream_gradient, dtype=np.float32).reshape(self.input.shape)
 
 
 class Dense:
-    """Fully connected layer.
-
-    Computes ``y = activation(x @ W + b)``. Weights are created on the first ``forward``
-    call, when the number of input features is known (He normal initialization, zero biases).
-
-    Args:
-        neurons: Number of output features (neurons).
-        activation_func: Name of the activation (``'relu'``, ``'softmax'``) or ``None`` for no activation.
-
-    Attributes:
-        weights: Weight matrix, shape ``(n_inputs, neurons)``. ``None`` until the first forward pass.
-        biases: One bias per neuron, shape ``(neurons,)``.
-        input: Input from the last forward pass, shape ``(N, n_inputs)``.
-        weight_gradient: dL/dW from the last backward pass, same shape as ``weights``.
-        bias_gradient: dL/db from the last backward pass, same shape as ``biases``.
-    """
+    """Fully connected layer, weights (n_inputs, neurons), biases (neurons,)."""
     def __init__(self, neurons: int, activation_func: str | None = None) -> None:
         self.neurons: int = neurons
         self.activation_func: activations.Activation = activations.get_activation(activation_func)
@@ -391,14 +234,7 @@ class Dense:
         self.bias_gradient: np.ndarray | None = None
 
     def forward(self, input: ArrayLike) -> np.ndarray:
-        """Compute ``activation(input @ W + b)``.
-
-        Args:
-            input: Batch of feature vectors, shape ``(N, n_inputs)``.
-
-        Returns:
-            Layer output, shape ``(N, neurons)``.
-        """
+        """Compute activation(x @ W + b), (N, n_inputs) -> (N, neurons)."""
         input = np.asarray(input, dtype=np.float32)
         self.input = input
         n_inputs = input.shape[1]
@@ -414,16 +250,7 @@ class Dense:
         return output
 
     def backward(self, upstream_gradient: ArrayLike) -> np.ndarray:
-        """Compute gradients for the weights, biases and the layer input.
-
-        Stores dL/dW in ``weight_gradient`` and dL/db in ``bias_gradient``.
-
-        Args:
-            upstream_gradient: dL/d(output), shape ``(N, neurons)``.
-
-        Returns:
-            dL/d(input), shape ``(N, n_inputs)``.
-        """
+        """Store dL/dW and dL/db, return dL/dX, (N, neurons) -> (N, n_inputs)."""
         upstream_gradient = np.asarray(upstream_gradient, dtype=np.float32)
         # undo activation
         upstream_gradient *= self.activation_func.backward()
