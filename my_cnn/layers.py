@@ -38,7 +38,7 @@ class Rescaling:
 
 
 class Convolution2D:
-    """2D convolution with same-padding, weights (F, k, k, C), biases (F,)."""
+    """2D convolution with same-padding, odd kernels only, weights (F, k, k, C), biases (F,)."""
 
     def __init__(
         self,
@@ -47,6 +47,9 @@ class Convolution2D:
         strides: int = 1,
         activation_func: str | None = None,
     ) -> None:
+        # an even kernel would need a different padding on each side
+        if kernel_size % 2 == 0:
+            raise ValueError("Kernel size must be odd")
         self.no_of_filters: int = no_of_filters
         self.kernel_size: int = kernel_size
         self.strides: int = strides
@@ -65,7 +68,7 @@ class Convolution2D:
         """Convolve and apply the activation, (N, H, W, C) -> (N, H_out, W_out, F)."""
         input = np.asarray(input, dtype=np.float32)
         self.input = input
-        batch_size, input_height, input_width, input_channels = input.shape
+        batch_size, _, _, input_channels = input.shape
 
         # init weights on first call with He (Kaiming) normal
         if self.weights is None:
@@ -205,7 +208,7 @@ class MaxPooling2D:
     def backward(self, upstream_gradient: ArrayLike) -> np.ndarray:
         """Send gradients to the maxima only, (N, H_out, W_out, C) -> (N, H, W, C)."""
         upstream_gradient = np.asarray(upstream_gradient, dtype=np.float32)
-        batch_size, input_height, input_width, input_channels = self.input.shape
+        batch_size, _, _, input_channels = self.input.shape
         downstream_gradient = np.zeros_like(self.input)
 
         output_height, output_width = self.output_shape
