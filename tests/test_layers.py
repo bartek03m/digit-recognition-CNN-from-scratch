@@ -174,9 +174,9 @@ def test_full_model_gradients(float64: None) -> None:
     y = np.eye(3)[[0, 1, 2, 1]]
 
     def loss() -> float:
-        return cross_entropy.forward(y, model.predict(x))
+        return cross_entropy.forward(y, model.forward(x))
 
-    input_gradient = model.back_prop(cross_entropy.backward(y, model.predict(x), len(x)))
+    input_gradient = model.back_prop(cross_entropy.backward(y, model.forward(x), len(x)))
 
     assert_close(input_gradient, numerical_gradient(loss, x))
     for layer in model.layers:

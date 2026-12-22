@@ -41,13 +41,29 @@ def test_model_shapes(samples: int) -> None:
     model = make_model()
     x, y = make_data(samples)
 
-    y_pred = model.predict(x)
+    y_pred = model.forward(x)
     assert y_pred.shape == (samples, 3)
     np.testing.assert_allclose(y_pred.sum(axis=1), 1, rtol=1e-5)
 
     gradient = model.loss.backward(y, y_pred, samples)
     assert gradient.shape == (samples, 3)
     assert model.back_prop(gradient).shape == x.shape
+
+
+# ---------- batches ----------
+
+
+@pytest.mark.parametrize("batch_size", [1, 4, 10, 32])  # 4 leaves a smaller last batch
+def test_batch_size_does_not_change_results(batch_size: int) -> None:
+    model = make_model()
+    x, y = make_data(10)
+    expected = model.forward(x)
+
+    np.testing.assert_allclose(model.predict(x, batch_size=batch_size), expected, rtol=1e-4)
+
+    loss, accuracy = model.evaluate(x, y, batch_size=batch_size)
+    np.testing.assert_allclose(loss, model.loss.forward(y, expected), rtol=1e-4)
+    assert accuracy == np.mean(expected.argmax(axis=1) == y.argmax(axis=1))
 
 
 # ---------- save / load ----------
