@@ -5,9 +5,10 @@ from numpy.lib.stride_tricks import sliding_window_view
 from numpy.typing import ArrayLike
 
 from . import activations
+from .base import Cached
 
 
-class Input:
+class Input(Cached):
     """Input layer, passes data through unchanged."""
 
     def __init__(self, shape: tuple[int, ...]) -> None:
@@ -22,7 +23,7 @@ class Input:
         return np.asarray(upstream_gradient, dtype=np.float32)
 
 
-class Rescaling:
+class Rescaling(Cached):
     """Scales input by a constant factor, e.g. 1 / 255 for pixels."""
 
     def __init__(self, scale: float) -> None:
@@ -37,7 +38,7 @@ class Rescaling:
         return np.asarray(upstream_gradient, dtype=np.float32) * np.float32(self.scale)
 
 
-class Convolution2D:
+class Convolution2D(Cached):
     """2D convolution with same-padding, odd kernels only, weights (F, k, k, C), biases (F,)."""
 
     def __init__(
@@ -61,6 +62,9 @@ class Convolution2D:
         self.input: np.ndarray | None = None
         self.weight_gradient: np.ndarray | None = None
         self.bias_gradient: np.ndarray | None = None
+        # velocities, used only by the Momentum optimizer
+        self.v_w: np.ndarray | None = None
+        self.v_b: np.ndarray | None = None
         self.patches: np.ndarray | None = None
         self.output_shape: tuple[int, int] | None = None
 
@@ -176,8 +180,18 @@ class Convolution2D:
             return downstream_padded[:, pad:-pad, pad:-pad, :]
         return downstream_padded
 
+    def clear_cache(self) -> None:
+        """Drop cached data, gradients and velocities, keep weights and biases."""
+        super().clear_cache()
+        self.activation_func.clear_cache()
+        self.patches = None
+        self.weight_gradient = None
+        self.bias_gradient = None
+        self.v_w = None
+        self.v_b = None
 
-class MaxPooling2D:
+
+class MaxPooling2D(Cached):
     """2D max pooling with non-overlapping windows."""
 
     def __init__(self, pool_size: int) -> None:
@@ -231,8 +245,13 @@ class MaxPooling2D:
         np.add.at(downstream_gradient, (n_idx, abs_i, abs_j, c_idx), upstream_gradient)
         return downstream_gradient
 
+    def clear_cache(self) -> None:
+        """Drop data cached by forward."""
+        super().clear_cache()
+        self.max_indices = None
 
-class Flatten:
+
+class Flatten(Cached):
     """Flattens each sample into a 1D vector."""
 
     def __init__(self) -> None:
@@ -252,7 +271,7 @@ class Flatten:
         return np.asarray(upstream_gradient, dtype=np.float32).reshape(self.input.shape)
 
 
-class Dense:
+class Dense(Cached):
     """Fully connected layer, weights (n_inputs, neurons), biases (neurons,)."""
 
     def __init__(self, neurons: int, activation_func: str | None = None) -> None:
@@ -265,6 +284,9 @@ class Dense:
         self.input: np.ndarray | None = None
         self.weight_gradient: np.ndarray | None = None
         self.bias_gradient: np.ndarray | None = None
+        # velocities, used only by the Momentum optimizer
+        self.v_w: np.ndarray | None = None
+        self.v_b: np.ndarray | None = None
 
     def forward(self, input: ArrayLike) -> np.ndarray:
         """Compute activation(x @ W + b), (N, n_inputs) -> (N, neurons)."""
@@ -296,6 +318,15 @@ class Dense:
         # dL/dX - pass to prev layer
         downstream_gradient = np.dot(upstream_gradient, self.weights.T)
         return downstream_gradient
+
+    def clear_cache(self) -> None:
+        """Drop cached data, gradients and velocities, keep weights and biases."""
+        super().clear_cache()
+        self.activation_func.clear_cache()
+        self.weight_gradient = None
+        self.bias_gradient = None
+        self.v_w = None
+        self.v_b = None
 
 
 # Any layer that can be added to a Model

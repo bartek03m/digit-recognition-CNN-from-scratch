@@ -3,8 +3,10 @@
 import numpy as np
 from numpy.typing import ArrayLike
 
+from .base import Cached
 
-class ReLU:
+
+class ReLU(Cached):
     """ReLU activation, max(0, x)."""
 
     def __init__(self) -> None:
@@ -23,7 +25,7 @@ class ReLU:
         return (self.input > 0).astype(np.float32)
 
 
-class Softmax:
+class Softmax(Cached):
     """Softmax activation over the last axis."""
 
     def __init__(self) -> None:
@@ -44,7 +46,7 @@ class Softmax:
         return 1
 
 
-class Linear:
+class Linear(Cached):
     """No activation (identity)."""
 
     def __init__(self) -> None:

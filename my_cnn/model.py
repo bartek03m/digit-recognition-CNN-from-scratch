@@ -54,24 +54,7 @@ class Model:
         """Clear cached batch data from the layers and pickle the model."""
         # clear cache before saving to keep file size small
         for layer in self.layers:
-            if hasattr(layer, "input"):
-                layer.input = None
-            if hasattr(layer, "activation_func") and hasattr(
-                layer.activation_func, "input"
-            ):
-                layer.activation_func.input = None
-            if hasattr(layer, "weight_gradient"):
-                layer.weight_gradient = None
-            if hasattr(layer, "bias_gradient"):
-                layer.bias_gradient = None
-            if hasattr(layer, "v_w"):
-                layer.v_w = None
-            if hasattr(layer, "v_b"):
-                layer.v_b = None
-            if hasattr(layer, "patches"):
-                layer.patches = None
-            if hasattr(layer, "max_indices"):
-                layer.max_indices = None
+            layer.clear_cache()
         with open(filepath, "wb") as f:
             pickle.dump(self, f)
         print(f"Model saved to: {filepath}")
