@@ -27,13 +27,22 @@ class Model:
         self.optimizer.lazy_load(self.layers, learning_rate)
         self.loss = losses.get_loss(loss)
 
-    def predict(self, X: ArrayLike) -> np.ndarray:
-        """Run a forward pass through all layers, (N, H, W, C) -> (N, classes)."""
+    def forward(self, X: ArrayLike) -> np.ndarray:
+        """Run one forward pass through all layers, (N, H, W, C) -> (N, classes)."""
         # run through all layers
         out = self.layers[0].forward(np.asarray(X, dtype=np.float32))
         for i in range(1, len(self.layers)):
             out = self.layers[i].forward(out)
         return out
+
+    def predict(self, X: ArrayLike, batch_size: int = 32) -> np.ndarray:
+        """Predict in batches to limit memory use, (N, H, W, C) -> (N, classes)."""
+        X = np.asarray(X, dtype=np.float32)
+        outputs = []
+        for i in range(0, len(X), batch_size):
+            X_batch = X[i : i + batch_size]
+            outputs.append(self.forward(X_batch))
+        return np.concatenate(outputs)
 
     def back_prop(self, grad: np.ndarray) -> np.ndarray:
         """Backpropagate dL/d(output) through all layers, (N, classes) -> (N, H, W, C)."""
@@ -107,7 +116,7 @@ class Model:
                 y_batch = y[batch_indices]
 
                 # forward
-                y_pred = self.predict(X_batch)
+                y_pred = self.forward(X_batch)
 
                 # loss
                 loss_val = self.loss.forward(y_batch, y_pred)
@@ -140,11 +149,13 @@ class Model:
 
             print()
 
-    def evaluate(self, X: ArrayLike, y: ArrayLike) -> tuple[np.float32, np.float64]:
+    def evaluate(
+        self, X: ArrayLike, y: ArrayLike, batch_size: int = 32
+    ) -> tuple[np.float32, np.float64]:
         """Return (loss, accuracy) for X (N, H, W, C) and one-hot y (N, classes)."""
         X = np.asarray(X, dtype=np.float32)
         y = np.asarray(y, dtype=np.float32)
-        y_pred = self.predict(X)
+        y_pred = self.predict(X, batch_size)
 
         loss_val = self.loss.forward(y, y_pred)
 
